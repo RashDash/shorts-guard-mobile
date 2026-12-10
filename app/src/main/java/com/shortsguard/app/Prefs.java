@@ -9,6 +9,7 @@ final class Prefs {
     static final String YOUTUBE = "youtube";
     static final String INSTAGRAM = "instagram";
     static final String BROWSER = "browser";
+    static final String HIDE_SHELF = "hide_shelf";
     static final String BLOCK_COUNT = "block_count";
     static final String LAST_ERROR = "last_error";
 

@@ -10,8 +10,12 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Toast;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Watches YouTube, Instagram and common browsers. When the full-screen Shorts
@@ -24,6 +28,10 @@ import java.util.Locale;
  *   rules out the small Shorts shelf in the home feed;
  * - Back is pressed once per Shorts screen. If the same screen is still
  *   detected after that, the service pauses instead of pressing again.
+ *
+ * It also covers the Shorts shelf in YouTube feeds and the Shorts tab in the
+ * bottom bar with plain boxes (see {@link Coverer}). The boxes hide those
+ * areas; YouTube still lays them out, so their space remains.
  */
 public class BlockerService extends AccessibilityService {
 
@@ -44,6 +52,12 @@ public class BlockerService extends AccessibilityService {
             "clips_viewer_container",
     };
 
+    /**
+     * View ids of the Shorts shelf in YouTube feeds. Filled in from a real
+     * screen dump; the "Shorts" label search below is the fallback.
+     */
+    private static final String[] YT_SHELF_IDS = {};
+
     /** Address-bar view ids of common browsers. */
     private static final String[] URL_BAR_IDS = {
             "com.android.chrome:id/url_bar",
@@ -58,7 +72,14 @@ public class BlockerService extends AccessibilityService {
     private static final float MIN_WIDTH_SHARE = 0.9f;
     private static final float MIN_HEIGHT_SHARE = 0.6f;
 
+    private static final Set<String> TARGET_PACKAGES = new HashSet<>(Arrays.asList(
+            YT, IG,
+            "com.android.chrome", "com.brave.browser", "com.microsoft.emmx",
+            "org.mozilla.firefox", "com.sec.android.app.sbrowser", "com.opera.browser"));
+
     private static final long CHECK_INTERVAL_MS = 250;
+    /** Covers follow scrolling, so they are refreshed more often. */
+    private static final long COVER_INTERVAL_MS = 60;
     /** Give the app this long to react to Back before checking again. */
     private static final long BACK_COOLDOWN_MS = 1500;
     /** If one Back did not close the player, leave the screen alone this long. */
@@ -69,6 +90,20 @@ public class BlockerService extends AccessibilityService {
     /** True after Back was pressed and the player has not gone away since. */
     private boolean awaitingClose;
     private long pausedUntil;
+    private long lastCover;
+    private Coverer coverer;
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        coverer = new Coverer(this);
+    }
+
+    @Override
+    public boolean onUnbind(android.content.Intent intent) {
+        if (coverer != null) coverer.clear();
+        return super.onUnbind(intent);
+    }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
@@ -85,21 +120,45 @@ public class BlockerService extends AccessibilityService {
 
     private void handle(AccessibilityEvent event) {
         if (event == null || event.getPackageName() == null) return;
-        if (!Prefs.on(this, Prefs.MASTER)) return;
+        String pkg = event.getPackageName().toString();
+        boolean windowChanged = event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+
+        if (!Prefs.on(this, Prefs.MASTER)) {
+            clearCovers();
+            return;
+        }
+        if (!TARGET_PACKAGES.contains(pkg)) {
+            // Another app came to the front: take the covers off.
+            if (windowChanged) clearCovers();
+            return;
+        }
 
         long now = SystemClock.uptimeMillis();
-        if (now < pausedUntil) return;
-        if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                && now - lastCheck < CHECK_INTERVAL_MS) return;
-        lastCheck = now;
-        if (now - lastBack < BACK_COOLDOWN_MS) return;
+        boolean wantCovers = YT.equals(pkg)
+                && Prefs.on(this, Prefs.YOUTUBE) && Prefs.on(this, Prefs.HIDE_SHELF);
+        boolean coverDue = wantCovers && (windowChanged || now - lastCover >= COVER_INTERVAL_MS);
+        boolean checkDue = now >= pausedUntil
+                && (windowChanged || now - lastCheck >= CHECK_INTERVAL_MS)
+                && now - lastBack >= BACK_COOLDOWN_MS;
+        if (!coverDue && !checkDue) return;
 
-        String pkg = event.getPackageName().toString();
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
         try {
             // The event may come from a window that is no longer in front.
-            if (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) return;
+            if (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) {
+                if (windowChanged) clearCovers();
+                return;
+            }
+            if (!wantCovers) {
+                clearCovers();
+            } else if (coverDue) {
+                lastCover = now;
+                if (coverer != null) coverer.show(findYouTubeShortsAreas(root));
+            }
+            if (!checkDue) return;
+            lastCheck = now;
+
             String what = null;
             if (YT.equals(pkg)) {
                 if (Prefs.on(this, Prefs.YOUTUBE) && hasFullScreen(root, YT, YT_SHORTS_IDS)) {
@@ -125,6 +184,113 @@ public class BlockerService extends AccessibilityService {
         } finally {
             root.recycle();
         }
+    }
+
+    private void clearCovers() {
+        if (coverer != null && coverer.isShowing()) coverer.clear();
+    }
+
+    /**
+     * Finds the Shorts shelf in a YouTube feed and the Shorts tab in the
+     * bottom bar. The shelf is found by its view id when known, otherwise by
+     * its "Shorts" heading: the nearest full-width ancestor of medium height.
+     */
+    private List<Coverer.Area> findYouTubeShortsAreas(AccessibilityNodeInfo root) {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int screenW = dm.widthPixels, screenH = dm.heightPixels;
+        int minShelfH = (int) (120 * dm.density);
+        List<Coverer.Area> areas = new ArrayList<>();
+        Rect r = new Rect();
+
+        for (String id : YT_SHELF_IDS) {
+            List<AccessibilityNodeInfo> nodes =
+                    root.findAccessibilityNodeInfosByViewId(YT + ":id/" + id);
+            if (nodes == null) continue;
+            for (AccessibilityNodeInfo n : nodes) {
+                if (n.isVisibleToUser()) {
+                    n.getBoundsInScreen(r);
+                    if (!r.isEmpty()) addArea(areas, new Rect(r), false);
+                }
+                n.recycle();
+            }
+        }
+
+        List<AccessibilityNodeInfo> labels = root.findAccessibilityNodeInfosByText("Shorts");
+        if (labels != null) {
+            for (AccessibilityNodeInfo n : labels) {
+                if (n.isVisibleToUser() && isExactly(n, "Shorts")) {
+                    n.getBoundsInScreen(r);
+                    boolean inBottomBar = r.top > screenH * 0.8f && r.height() < screenH * 0.15f;
+                    if (inBottomBar) {
+                        Rect tab = clickableAncestorBounds(n);
+                        if (tab != null) addArea(areas, tab, true);
+                    } else {
+                        Rect shelf = shelfBounds(n, screenW, screenH, minShelfH);
+                        if (shelf != null) addArea(areas, shelf, false);
+                    }
+                }
+                n.recycle();
+            }
+        }
+        return areas;
+    }
+
+    private static boolean isExactly(AccessibilityNodeInfo n, String label) {
+        CharSequence d = n.getContentDescription();
+        CharSequence t = n.getText();
+        return (d != null && d.toString().trim().equalsIgnoreCase(label))
+                || (t != null && t.toString().trim().equalsIgnoreCase(label));
+    }
+
+    /** Bounds of the node itself or its nearest clickable ancestor (the tab button). */
+    private static Rect clickableAncestorBounds(AccessibilityNodeInfo node) {
+        Rect r = new Rect();
+        if (node.isClickable()) {
+            node.getBoundsInScreen(r);
+            return r;
+        }
+        AccessibilityNodeInfo cur = node.getParent();
+        for (int i = 0; i < 3 && cur != null; i++) {
+            if (cur.isClickable()) {
+                cur.getBoundsInScreen(r);
+                cur.recycle();
+                return r;
+            }
+            AccessibilityNodeInfo next = cur.getParent();
+            cur.recycle();
+            cur = next;
+        }
+        if (cur != null) cur.recycle();
+        node.getBoundsInScreen(r);
+        return r;
+    }
+
+    /** Nearest ancestor that spans the screen's width and looks like a shelf. */
+    private static Rect shelfBounds(AccessibilityNodeInfo node, int screenW, int screenH,
+                                    int minShelfH) {
+        Rect r = new Rect();
+        AccessibilityNodeInfo cur = node.getParent();
+        for (int i = 0; i < 10 && cur != null; i++) {
+            cur.getBoundsInScreen(r);
+            if (r.height() > screenH * 0.75f) break; // reached the whole feed: give up
+            if (r.width() >= screenW * 0.9f && r.height() >= minShelfH) {
+                cur.recycle();
+                return r;
+            }
+            AccessibilityNodeInfo next = cur.getParent();
+            cur.recycle();
+            cur = next;
+        }
+        if (cur != null) cur.recycle();
+        return null;
+    }
+
+    /** Adds an area unless it is already inside one that is listed. */
+    private static void addArea(List<Coverer.Area> areas, Rect r, boolean blockTouches) {
+        for (Coverer.Area a : areas) {
+            if (a.bounds.contains(r)) return;
+        }
+        areas.add(new Coverer.Area(r, blockTouches));
     }
 
     /** True when one of the given views is visible and fills most of the screen. */
