@@ -53,7 +53,10 @@ public class MainActivity extends Activity {
         }
         findViewById(R.id.open_settings).setVisibility(enabled ? android.view.View.GONE
                 : android.view.View.VISIBLE);
-        counter.setText("Blocked so far: " + Prefs.get(this).getInt(Prefs.BLOCK_COUNT, 0));
+        String text = "Blocked so far: " + Prefs.get(this).getInt(Prefs.BLOCK_COUNT, 0);
+        String error = Prefs.get(this).getString(Prefs.LAST_ERROR, null);
+        if (error != null) text += "\n\nLast problem the blocker hit (it kept running): " + error;
+        counter.setText(text);
     }
 
     private boolean isServiceEnabled() {
