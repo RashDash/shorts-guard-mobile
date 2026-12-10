@@ -27,6 +27,7 @@ public class MainActivity extends Activity {
 
         bind(R.id.switch_master, Prefs.MASTER);
         bind(R.id.switch_youtube, Prefs.YOUTUBE);
+        bind(R.id.switch_hide_shelf, Prefs.HIDE_SHELF);
         bind(R.id.switch_instagram, Prefs.INSTAGRAM);
         bind(R.id.switch_browser, Prefs.BROWSER);
     }

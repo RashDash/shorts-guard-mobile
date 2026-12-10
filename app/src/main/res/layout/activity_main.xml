@@ -24,6 +24,10 @@
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="16dp" android:text="Block YouTube Shorts"/>
 
+    <Switch android:id="@+id/switch_hide_shelf"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="16dp" android:text="Hide the Shorts shelf and Shorts tab in YouTube"/>
+
     <Switch android:id="@+id/switch_instagram"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="16dp" android:text="Block Instagram Reels"/>
@@ -38,6 +42,6 @@
 
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="16dp" android:textSize="13sp" android:alpha="0.7"
-        android:text="How it works: when YouTube Shorts or Instagram Reels opens, Shorts Guard presses Back for you. Regular videos and the rest of each app keep working."/>
+        android:text="How it works: when YouTube Shorts or Instagram Reels opens, Shorts Guard presses Back for you. In YouTube it also covers the Shorts shelf and the Shorts tab with a blank box. Regular videos and the rest of each app keep working."/>
 </LinearLayout>
 </ScrollView>
