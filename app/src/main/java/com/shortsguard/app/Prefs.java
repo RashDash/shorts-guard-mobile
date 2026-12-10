@@ -10,6 +10,7 @@ final class Prefs {
     static final String INSTAGRAM = "instagram";
     static final String BROWSER = "browser";
     static final String BLOCK_COUNT = "block_count";
+    static final String LAST_ERROR = "last_error";
 
     private Prefs() {}
 
