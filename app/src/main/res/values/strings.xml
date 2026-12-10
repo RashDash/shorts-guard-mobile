@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Shorts Guard</string>
+    <string name="service_label">Shorts Guard blocker</string>
+    <string name="service_description">Watches the YouTube and Instagram apps (and YouTube/Instagram pages in common browsers). When a Shorts or Reels player opens, it presses Back to close it. It reads only what is on screen, stores nothing and sends nothing anywhere.</string>
+</resources>
