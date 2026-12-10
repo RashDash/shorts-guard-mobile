@@ -11,8 +11,11 @@ presses Back, so the player closes. Regular videos keep working.
   youtube.com/shorts and instagram.com/reel pages (toggle)
 
 ## Build
-Open this folder in Android Studio (or run `gradle assembleDebug` with the
-Android SDK installed). The APK lands in `app/build/outputs/apk/debug/`.
+- **GitHub Actions:** every push to `main` (or a manual run from the Actions
+  tab) builds the APK. Open the run and download the `ShortsGuard-debug-apk`
+  artifact (a zip containing `app-debug.apk`).
+- **Locally:** open this folder in Android Studio, or run `./gradlew assembleDebug`
+  with the Android SDK installed. The APK lands in `app/build/outputs/apk/debug/`.
 Plain Java, no libraries; minSdk 24 (Android 7), targetSdk 34.
 
 ## Install on the phone
