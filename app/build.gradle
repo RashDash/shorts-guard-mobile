@@ -10,7 +10,19 @@ android {
         versionCode 1
         versionName '1.0'
     }
+    signingConfigs {
+        // Shared debug key, committed on purpose (not secret, debug only).
+        // Without it every GitHub Actions run signs with a new random key,
+        // so a new APK cannot be installed over the previous one.
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
     buildTypes {
+        debug { signingConfig signingConfigs.debug }
         release { minifyEnabled false }
     }
     compileOptions {

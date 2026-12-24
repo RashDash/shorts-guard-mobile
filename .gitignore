@@ -21,6 +21,7 @@ output-metadata.json
 # Signing keys and secrets (never commit)
 *.jks
 *.keystore
+!app/debug.keystore
 keystore.properties
 google-services.json
 
