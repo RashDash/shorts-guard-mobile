@@ -29,9 +29,9 @@ import java.util.Set;
  * - Back is pressed once per Shorts screen. If the same screen is still
  *   detected after that, the service pauses instead of pressing again.
  *
- * It also covers the Shorts shelf in YouTube feeds and the Shorts tab in the
- * bottom bar with plain boxes (see {@link Coverer}). The boxes hide those
- * areas; YouTube still lays them out, so their space remains.
+ * It also puts a card with the user's name over each Short in YouTube feeds
+ * and over the Shorts tab in the bottom bar (see {@link Coverer}). Cards
+ * swallow taps, so those Shorts cannot be opened.
  */
 public class BlockerService extends AccessibilityService {
 
@@ -58,6 +58,9 @@ public class BlockerService extends AccessibilityService {
      */
     private static final String[] YT_SHELF_IDS = {};
 
+    /** Part of the accessibility label YouTube gives each Short tile. */
+    private static final String SHORT_TILE_LABEL = "play Short";
+
     /** Address-bar view ids of common browsers. */
     private static final String[] URL_BAR_IDS = {
             "com.android.chrome:id/url_bar",
@@ -78,8 +81,8 @@ public class BlockerService extends AccessibilityService {
             "org.mozilla.firefox", "com.sec.android.app.sbrowser", "com.opera.browser"));
 
     private static final long CHECK_INTERVAL_MS = 250;
-    /** Covers follow scrolling, so they are refreshed more often. */
-    private static final long COVER_INTERVAL_MS = 60;
+    /** Cards follow scrolling, so they are refreshed on every event. */
+    private static final long COVER_INTERVAL_MS = 0;
     /** Give the app this long to react to Back before checking again. */
     private static final long BACK_COOLDOWN_MS = 1500;
     /** If one Back did not close the player, leave the screen alone this long. */
@@ -154,7 +157,7 @@ public class BlockerService extends AccessibilityService {
                 clearCovers();
             } else if (coverDue) {
                 lastCover = now;
-                if (coverer != null) coverer.show(findYouTubeShortsAreas(root));
+                if (coverer != null) coverer.show(findYouTubeShortsAreas(root), Prefs.coverName(this));
             }
             if (!checkDue) return;
             lastCheck = now;
@@ -191,17 +194,41 @@ public class BlockerService extends AccessibilityService {
     }
 
     /**
-     * Finds the Shorts shelf in a YouTube feed and the Shorts tab in the
-     * bottom bar. The shelf is found by its view id when known, otherwise by
-     * its "Shorts" heading: the nearest full-width ancestor of medium height.
+     * Finds every Short in YouTube that should get a card:
+     * - each Short tile, found by its accessibility label (YouTube usually labels
+     *   them "..., N views - play Short"), which works even after the
+     *   shelf's "Shorts" heading has scrolled off screen;
+     * - the tiles inside a shelf found by its "Shorts" heading (or, when no
+     *   tile can be told apart, the shelf below the heading);
+     * - the Shorts tab in the bottom bar.
+     * The heading itself stays visible and lets touches through, so the
+     * feed can still be scrolled from there.
      */
     private List<Coverer.Area> findYouTubeShortsAreas(AccessibilityNodeInfo root) {
         DisplayMetrics dm = getResources().getDisplayMetrics();
         int screenW = dm.widthPixels, screenH = dm.heightPixels;
         int minShelfH = (int) (120 * dm.density);
-        List<Coverer.Area> areas = new ArrayList<>();
+        int minTileW = (int) (60 * dm.density), minTileH = (int) (80 * dm.density);
+        List<Rect> rects = new ArrayList<>();
         Rect r = new Rect();
 
+        // 1. Short tiles by their label.
+        List<AccessibilityNodeInfo> tiles = root.findAccessibilityNodeInfosByText(SHORT_TILE_LABEL);
+        if (tiles != null) {
+            for (AccessibilityNodeInfo n : tiles) {
+                if (n.isVisibleToUser()) {
+                    n.getBoundsInScreen(r);
+                    if (r.width() >= minTileW && r.height() >= minTileH
+                            && r.height() < screenH * 0.75f) {
+                        addRect(rects, new Rect(r));
+                    }
+                }
+                n.recycle();
+            }
+        }
+
+        // 2. Shelves by known id, 3. shelves by heading, 4. the bottom tab.
+        List<Rect> shelves = new ArrayList<>();
         for (String id : YT_SHELF_IDS) {
             List<AccessibilityNodeInfo> nodes =
                     root.findAccessibilityNodeInfosByViewId(YT + ":id/" + id);
@@ -209,12 +236,11 @@ public class BlockerService extends AccessibilityService {
             for (AccessibilityNodeInfo n : nodes) {
                 if (n.isVisibleToUser()) {
                     n.getBoundsInScreen(r);
-                    if (!r.isEmpty()) addArea(areas, new Rect(r), false);
+                    if (!r.isEmpty()) shelfTiles(n, new Rect(r), r.top, rects, minTileW);
                 }
                 n.recycle();
             }
         }
-
         List<AccessibilityNodeInfo> labels = root.findAccessibilityNodeInfosByText("Shorts");
         if (labels != null) {
             for (AccessibilityNodeInfo n : labels) {
@@ -223,16 +249,80 @@ public class BlockerService extends AccessibilityService {
                     boolean inBottomBar = r.top > screenH * 0.8f && r.height() < screenH * 0.15f;
                     if (inBottomBar) {
                         Rect tab = clickableAncestorBounds(n);
-                        if (tab != null) addArea(areas, tab, true);
+                        if (tab != null) addRect(rects, tab);
                     } else {
-                        Rect shelf = shelfBounds(n, screenW, screenH, minShelfH);
-                        if (shelf != null) addArea(areas, shelf, false);
+                        int headingBottom = r.bottom;
+                        AccessibilityNodeInfo shelf = shelfNode(n, screenW, screenH, minShelfH);
+                        if (shelf != null) {
+                            Rect sb = new Rect();
+                            shelf.getBoundsInScreen(sb);
+                            shelfTiles(shelf, sb, headingBottom, rects, minTileW);
+                            shelf.recycle();
+                        }
                     }
                 }
                 n.recycle();
             }
         }
+
+        // Stable order (top to bottom, left to right) so cards are reused in place.
+        rects.sort((a, b) -> a.top != b.top ? Integer.compare(a.top, b.top)
+                : Integer.compare(a.left, b.left));
+        List<Coverer.Area> areas = new ArrayList<>();
+        for (Rect x : rects) areas.add(new Coverer.Area(x));
         return areas;
+    }
+
+    /**
+     * Adds the Short tiles inside a shelf: its clickable descendants below the
+     * heading that are tall like a tile. If none can be found and nothing
+     * already covers the shelf, covers the whole shelf below the heading.
+     */
+    private static void shelfTiles(AccessibilityNodeInfo shelf, Rect shelfBounds, int headingBottom,
+                                   List<Rect> rects, int minTileW) {
+        Rect below = new Rect(shelfBounds);
+        below.top = Math.max(below.top, headingBottom);
+        if (below.height() <= 0) return;
+        int minTileH = (int) (below.height() * 0.6f);
+
+        List<Rect> found = new ArrayList<>();
+        List<AccessibilityNodeInfo> queue = new ArrayList<>();
+        List<Integer> depth = new ArrayList<>();
+        for (int i = 0; i < shelf.getChildCount(); i++) {
+            AccessibilityNodeInfo c = shelf.getChild(i);
+            if (c != null) { queue.add(c); depth.add(1); }
+        }
+        Rect r = new Rect();
+        int visited = 0;
+        while (!queue.isEmpty()) {
+            AccessibilityNodeInfo n = queue.remove(0);
+            int d = depth.remove(0);
+            visited++;
+            n.getBoundsInScreen(r);
+            boolean tile = n.isClickable() && n.isVisibleToUser()
+                    && r.top >= below.top - 1 && r.width() >= minTileW && r.height() >= minTileH
+                    && r.width() < shelfBounds.width() * 0.8f;
+            if (tile) {
+                Rect t = new Rect(r);
+                if (t.intersect(below)) found.add(t);
+            } else if (d < 6 && visited < 200) {
+                for (int i = 0; i < n.getChildCount(); i++) {
+                    AccessibilityNodeInfo c = n.getChild(i);
+                    if (c != null) { queue.add(c); depth.add(d + 1); }
+                }
+            }
+            n.recycle();
+        }
+        for (AccessibilityNodeInfo n : queue) n.recycle();
+
+        if (!found.isEmpty()) {
+            for (Rect t : found) addRect(rects, t);
+            return;
+        }
+        for (Rect x : rects) {
+            if (Rect.intersects(x, below)) return; // tiles already covered by label
+        }
+        addRect(rects, below);
     }
 
     private static boolean isExactly(AccessibilityNodeInfo n, String label) {
@@ -265,18 +355,15 @@ public class BlockerService extends AccessibilityService {
         return r;
     }
 
-    /** Nearest ancestor that spans the screen's width and looks like a shelf. */
-    private static Rect shelfBounds(AccessibilityNodeInfo node, int screenW, int screenH,
-                                    int minShelfH) {
+    /** Nearest ancestor that spans the screen's width and looks like a shelf (caller recycles). */
+    private static AccessibilityNodeInfo shelfNode(AccessibilityNodeInfo node, int screenW,
+                                                   int screenH, int minShelfH) {
         Rect r = new Rect();
         AccessibilityNodeInfo cur = node.getParent();
         for (int i = 0; i < 10 && cur != null; i++) {
             cur.getBoundsInScreen(r);
             if (r.height() > screenH * 0.75f) break; // reached the whole feed: give up
-            if (r.width() >= screenW * 0.9f && r.height() >= minShelfH) {
-                cur.recycle();
-                return r;
-            }
+            if (r.width() >= screenW * 0.9f && r.height() >= minShelfH) return cur;
             AccessibilityNodeInfo next = cur.getParent();
             cur.recycle();
             cur = next;
@@ -285,12 +372,12 @@ public class BlockerService extends AccessibilityService {
         return null;
     }
 
-    /** Adds an area unless it is already inside one that is listed. */
-    private static void addArea(List<Coverer.Area> areas, Rect r, boolean blockTouches) {
-        for (Coverer.Area a : areas) {
-            if (a.bounds.contains(r)) return;
+    /** Adds a rectangle unless it is already inside one that is listed. */
+    private static void addRect(List<Rect> rects, Rect r) {
+        for (Rect x : rects) {
+            if (x.contains(r)) return;
         }
-        areas.add(new Coverer.Area(r, blockTouches));
+        rects.add(r);
     }
 
     /** True when one of the given views is visible and fills most of the screen. */
