@@ -26,7 +26,12 @@
 
     <Switch android:id="@+id/switch_hide_shelf"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="16dp" android:text="Hide the Shorts shelf and Shorts tab in YouTube"/>
+        android:layout_marginTop="16dp" android:text="Cover Shorts in YouTube with a name card"/>
+
+    <EditText android:id="@+id/cover_name"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:hint="Name on the cards"
+        android:inputType="textPersonName" android:maxLength="20" android:singleLine="true"/>
 
     <Switch android:id="@+id/switch_instagram"
         android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -42,6 +47,6 @@
 
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="16dp" android:textSize="13sp" android:alpha="0.7"
-        android:text="How it works: when YouTube Shorts or Instagram Reels opens, Shorts Guard presses Back for you. In YouTube it also covers the Shorts shelf and the Shorts tab with a blank box. Regular videos and the rest of each app keep working."/>
+        android:text="How it works: when YouTube Shorts or Instagram Reels opens, Shorts Guard presses Back for you. In YouTube it also puts a card with your name over every Short and over the Shorts tab, and taps on those cards do nothing. Regular videos and the rest of each app keep working."/>
 </LinearLayout>
 </ScrollView>

@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Shorts Guard</string>
     <string name="service_label">Shorts Guard blocker</string>
-    <string name="service_description">Watches the YouTube and Instagram apps (and YouTube/Instagram pages in common browsers). When a Shorts or Reels player opens, it presses Back to close it. In YouTube it also covers the Shorts shelf and Shorts tab with a blank box. It needs to see which app is in front so it can remove those boxes when you leave YouTube. It reads only what is on screen, stores nothing and sends nothing anywhere.</string>
+    <string name="service_description">Watches the YouTube and Instagram apps (and YouTube/Instagram pages in common browsers). When a Shorts or Reels player opens, it presses Back to close it. In YouTube it also puts a card with your name over each Short and the Shorts tab, so they cannot be opened. It needs to see which app is in front so it can remove those cards when you leave YouTube. It reads only what is on screen, stores nothing and sends nothing anywhere.</string>
 </resources>

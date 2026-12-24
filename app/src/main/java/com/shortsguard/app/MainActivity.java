@@ -6,7 +6,10 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.widget.EditText;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -30,6 +33,17 @@ public class MainActivity extends Activity {
         bind(R.id.switch_hide_shelf, Prefs.HIDE_SHELF);
         bind(R.id.switch_instagram, Prefs.INSTAGRAM);
         bind(R.id.switch_browser, Prefs.BROWSER);
+
+        EditText name = findViewById(R.id.cover_name);
+        name.setText(Prefs.coverName(this));
+        name.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                Prefs.get(MainActivity.this).edit()
+                        .putString(Prefs.COVER_NAME, s.toString()).apply();
+            }
+        });
     }
 
     private void bind(int viewId, String key) {
