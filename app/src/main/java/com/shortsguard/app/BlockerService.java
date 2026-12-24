@@ -131,8 +131,13 @@ public class BlockerService extends AccessibilityService {
             return;
         }
         if (!TARGET_PACKAGES.contains(pkg)) {
-            // Another app came to the front: take the covers off.
-            if (windowChanged) clearCovers();
+            // Adding or moving our own cards raises window events from this
+            // app. Those must not take the cards off again.
+            if (getPackageName().equals(pkg)) return;
+            // Another window changed: take the cards off only if YouTube is
+            // no longer the app in front (not for the keyboard, the
+            // notification shade and the like).
+            if (windowChanged && !youTubeInFront()) clearCovers();
             return;
         }
 
@@ -150,7 +155,9 @@ public class BlockerService extends AccessibilityService {
         try {
             // The event may come from a window that is no longer in front.
             if (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) {
-                if (windowChanged) clearCovers();
+                if (windowChanged && !YT.contentEquals(String.valueOf(root.getPackageName()))) {
+                    clearCovers();
+                }
                 return;
             }
             if (!wantCovers) {
@@ -187,6 +194,14 @@ public class BlockerService extends AccessibilityService {
         } finally {
             root.recycle();
         }
+    }
+
+    private boolean youTubeInFront() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+        CharSequence p = root.getPackageName();
+        root.recycle();
+        return p != null && YT.contentEquals(p);
     }
 
     private void clearCovers() {
