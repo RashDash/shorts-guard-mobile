@@ -71,6 +71,9 @@ public class MainActivity extends Activity {
         String text = "Blocked so far: " + Prefs.get(this).getInt(Prefs.BLOCK_COUNT, 0);
         String error = Prefs.get(this).getString(Prefs.LAST_ERROR, null);
         if (error != null) text += "\n\nLast problem the blocker hit (it kept running): " + error;
+        String status = Prefs.get(this).getString(Prefs.LAST_STATUS, null);
+        text += "\n\n" + (status != null ? status
+                : "No YouTube check yet. Open YouTube with the blocker on, then come back here.");
         counter.setText(text);
     }
 

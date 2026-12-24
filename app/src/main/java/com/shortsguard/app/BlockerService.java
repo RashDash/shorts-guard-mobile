@@ -94,6 +94,10 @@ public class BlockerService extends AccessibilityService {
     private boolean awaitingClose;
     private long pausedUntil;
     private long lastCover;
+    private long lastStatus;
+    /** What the last YouTube scan found, for the status line in the app. */
+    private int seenTileLabels, seenHeadings;
+    private boolean seenTab;
     private Coverer coverer;
 
     @Override
@@ -164,7 +168,9 @@ public class BlockerService extends AccessibilityService {
                 clearCovers();
             } else if (coverDue) {
                 lastCover = now;
-                if (coverer != null) coverer.show(findYouTubeShortsAreas(root), Prefs.coverName(this));
+                List<Coverer.Area> areas = findYouTubeShortsAreas(root);
+                if (coverer != null) coverer.show(areas, Prefs.coverName(this));
+                saveStatus(now, areas.size());
             }
             if (!checkDue) return;
             lastCheck = now;
@@ -194,6 +200,21 @@ public class BlockerService extends AccessibilityService {
         } finally {
             root.recycle();
         }
+    }
+
+    /** At most once a second, saves what the scan found so the app can show it. */
+    private void saveStatus(long now, int cards) {
+        if (now - lastStatus < 1000) return;
+        lastStatus = now;
+        String time = new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT)
+                .format(new java.util.Date());
+        String status = "Last YouTube check " + time + ": "
+                + seenTileLabels + " Short tiles by label, "
+                + seenHeadings + " \"Shorts\" headings, "
+                + "Shorts tab " + (seenTab ? "found" : "not found") + ", "
+                + cards + " cards shown"
+                + (coverer == null ? " (overlay not ready)" : "") + ".";
+        Prefs.get(this).edit().putString(Prefs.LAST_STATUS, status).apply();
     }
 
     private boolean youTubeInFront() {
@@ -226,6 +247,9 @@ public class BlockerService extends AccessibilityService {
         int minTileW = (int) (60 * dm.density), minTileH = (int) (80 * dm.density);
         List<Rect> rects = new ArrayList<>();
         Rect r = new Rect();
+        seenTileLabels = 0;
+        seenHeadings = 0;
+        seenTab = false;
 
         // 1. Short tiles by their label.
         List<AccessibilityNodeInfo> tiles = root.findAccessibilityNodeInfosByText(SHORT_TILE_LABEL);
@@ -235,6 +259,7 @@ public class BlockerService extends AccessibilityService {
                     n.getBoundsInScreen(r);
                     if (r.width() >= minTileW && r.height() >= minTileH
                             && r.height() < screenH * 0.75f) {
+                        seenTileLabels++;
                         addRect(rects, new Rect(r));
                     }
                 }
@@ -263,9 +288,11 @@ public class BlockerService extends AccessibilityService {
                     n.getBoundsInScreen(r);
                     boolean inBottomBar = r.top > screenH * 0.8f && r.height() < screenH * 0.15f;
                     if (inBottomBar) {
+                        seenTab = true;
                         Rect tab = clickableAncestorBounds(n);
                         if (tab != null) addRect(rects, tab);
                     } else {
+                        seenHeadings++;
                         int headingBottom = r.bottom;
                         AccessibilityNodeInfo shelf = shelfNode(n, screenW, screenH, minShelfH);
                         if (shelf != null) {

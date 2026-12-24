@@ -13,6 +13,7 @@ final class Prefs {
     static final String BLOCK_COUNT = "block_count";
     static final String LAST_ERROR = "last_error";
     static final String COVER_NAME = "cover_name";
+    static final String LAST_STATUS = "last_status";
     /** Name shown on the cards that cover Shorts. */
     static final String DEFAULT_COVER_NAME = "Lucky";
 
